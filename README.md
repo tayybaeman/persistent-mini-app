@@ -1,4 +1,5 @@
 1- Install libraries from this command : pip install fastapi uvicorn sqlalchemy openai
+
 2- Go to backend folder
  cd backend
  Run the app : uvicorn main:app --reload
