@@ -1,0 +1,6 @@
+.env
+Backend/.env
+__pycache__/
+*.pyc
+notes.dbgit add .
+git commit -m "remove .env and clean sensitive data"
