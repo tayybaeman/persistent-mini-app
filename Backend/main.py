@@ -1,12 +1,13 @@
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Depends
 from sqlalchemy import create_engine, Column, Integer, String
 from sqlalchemy.orm import declarative_base, sessionmaker, Session
+from pydantic import BaseModel
 from dotenv import load_dotenv
 from openai import OpenAI
 import os
 
 # ======================
-# LOAD ENV VARIABLES
+# LOAD ENV
 # ======================
 load_dotenv()
 
@@ -43,15 +44,14 @@ class Note(Base):
     title = Column(String, nullable=False)
     content = Column(String, nullable=False)
 
-# Create tables
 Base.metadata.create_all(bind=engine)
 
 # ======================
-# OPENAI SETUP
+# PYDANTIC SCHEMA
 # ======================
-client = OpenAI(
-    api_key=os.getenv("OPENAI_API_KEY")
-)
+class NoteCreate(BaseModel):
+    title: str
+    content: str
 
 # ======================
 # DB DEPENDENCY
@@ -64,17 +64,26 @@ def get_db():
         db.close()
 
 # ======================
+# OPENAI SETUP
+# ======================
+client = OpenAI(
+    api_key=os.getenv("OPENAI_API_KEY")
+)
+
+# ======================
 # ADD NOTE
 # ======================
 @app.post("/add-note")
-def add_note(title: str, content: str):
-    db = SessionLocal()
+def add_note(note: NoteCreate, db: Session = Depends(get_db)):
 
-    new_note = Note(title=title, content=content)
+    new_note = Note(
+        title=note.title,
+        content=note.content
+    )
+
     db.add(new_note)
     db.commit()
     db.refresh(new_note)
-    db.close()
 
     return {
         "message": "Note added successfully",
@@ -86,41 +95,34 @@ def add_note(title: str, content: str):
     }
 
 # ======================
-# GET ALL NOTES
+# GET NOTES
 # ======================
 @app.get("/notes")
-def get_notes():
-    db = SessionLocal()
-
-    notes = db.query(Note).all()
-    db.close()
-
-    return notes
+def get_notes(db: Session = Depends(get_db)):
+    return db.query(Note).all()
 
 # ======================
 # DELETE NOTE
 # ======================
 @app.delete("/delete-note/{note_id}")
-def delete_note(note_id: int):
-    db = SessionLocal()
+def delete_note(note_id: int, db: Session = Depends(get_db)):
 
     note = db.query(Note).filter(Note.id == note_id).first()
 
     if not note:
-        db.close()
         raise HTTPException(status_code=404, detail="Note not found")
 
     db.delete(note)
     db.commit()
-    db.close()
 
     return {"message": "Note deleted successfully"}
 
 # ======================
-# AI SUMMARIZE NOTE
+# AI SUMMARIZATION
 # ======================
 @app.post("/summarize")
 def summarize(content: str):
+
     if not content:
         raise HTTPException(status_code=400, detail="Content is required")
 
@@ -129,13 +131,11 @@ def summarize(content: str):
         messages=[
             {
                 "role": "user",
-                "content": f"Summarize this note:\n{content}"
+                "content": f"Summarize the following note in 3-4 bullet points:\n\n{content}"
             }
         ]
     )
 
-    summary = response.choices[0].message.content
-
     return {
-        "summary": summary
+        "summary": response.choices[0].message.content
     }
